@@ -1045,3 +1045,25 @@ c130() {
 	back_stock $S2
 }
 run_case 130-disarm-failed-held "a failed disarm: the card is held (back_off, the last resize branch, the layout phase), the others released" c130
+
+c131() {
+	# check: the root port's prefetchable window also on a kernel without CONFIG_PCI_IOV (11 resource lines, the window
+	# second-to-last); the driver line for an armed card already at its target (route none, RMForceStaticBar1=0 as on
+	# the 0x610 route); --report's VRAM from the record when the size comes from the config
+	card $A under=0000:00:01.0; vram $A 20480
+	local rp=$FAKE/sys/devices/pci0000:00/0000:00:01.0
+	{ for _ in $(seq 9); do printf '0x%016x 0x%016x 0x%016x\n' 0 0 0; done
+		printf '0x%016x 0x%016x 0x%016x\n' 0x38fea0000000 0x38ff31ffffff 0x0010220c 0 0 0; } >"$rp/resource"
+	check "the fake root port has 11 resource lines" eq "$(wc -l <"$rp/resource")" 11
+	GBR_CONF=/nonexistent gbr check $A
+	check "no IOV: the window found" has "$CDIR/out" "^  path    0000:00:01.0 8086:2f04 root port, prefetchable window 0x000038fea0000000\.\.0x000038ff31ffffff \(2336 MiB, 64-bit\)$"
+	card $B bar1=32768 r610=00001c81 rbbc=000ffc00; vram $B 20480
+	GBR_CONF=/nonexistent gbr check $B
+	check "armed at its target: plan none" has "$CDIR/out" "^  PLAN    none: "
+	check "  the driver line of the 0x610 route" has "$CDIR/out" "^  driver  RMForceStaticBar1=0 \(0x610 route; docs/driver-option\.md\)$"
+	card $C; vram $C 20480
+	conf 'SIZE=32G'
+	gbr check --report $C
+	check "--report, size from the config: VRAM from the record" has "$CDIR/out" "^\| .* \| 10de:2206/10de:146d \| .* \| 20480 MiB \| 0x610 \| 9 \| "
+}
+run_case 131-check-display "check: the window without CONFIG_PCI_IOV, the driver line of an armed card at its target, --report's VRAM" c131

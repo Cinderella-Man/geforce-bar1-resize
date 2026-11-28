@@ -1103,7 +1103,9 @@ topology() { # BDF: path from the root port; sets SWITCH (yes/no)
 	while [[ $rest == */* ]]; do
 		comp=${rest%%/*} rest=${rest#*/} cur=$cur/$comp n=$((n + 1))
 		win="no prefetchable window"
-		if read -r s e f < <(sed -n 16p "$cur/resource" 2>/dev/null) && [ $((f & 0x200)) != 0 ] && [ $((e)) -gt $((s)) ]; then
+		# the bridge's prefetchable window is the second-to-last line (PCI_NUM_RESOURCES - 2): line 16 with
+		# CONFIG_PCI_IOV, line 10 without
+		if read -r s e f < <(tail -n 2 "$cur/resource" 2>/dev/null | head -n 1) && [ $((f & 0x200)) != 0 ] && [ $((e)) -gt $((s)) ]; then
 			win="prefetchable window $s..$e ($(((e - s + 1) >> 20)) MiB, $([ $((f & 0x100000)) != 0 ] && echo 64-bit || echo 32-bit))"
 		fi
 		vd="$(rd "$cur/vendor"):$(rd "$cur/device")"
@@ -1135,7 +1137,7 @@ driver_version() {
 	if [[ $v =~ ^[0-9]+(\.[0-9]+)+$ ]]; then echo "$v"; fi # nvidia-smi prints its error text on stdout when no driver is loaded
 }
 cmd_check() {
-	local plan_=0 report=0 bdf fail=0 l rt lr s fb rows=() args=() m dv
+	local plan_=0 report=0 bdf fail=0 l rt lr s fb rows=() args=() m dv rv
 	while [ $# -gt 0 ]; do
 		case $1 in
 			--vram) [ $# -ge 2 ] || { echo "check: --vram needs a value" >&2; exit 2; }
@@ -1197,7 +1199,8 @@ cmd_check() {
 			0x610) echo "  PLAN    arm 0x610 VAL=$VAL, resize to $SIZE_TXT${R_WHY[$bdf]:+ (${R_WHY[$bdf]})}" ;;
 			skip) echo "  PLAN    skip: ${R_WHY[$bdf]}"; [ -z "${R_WHY2[$bdf]}" ] || echo "  note    ${R_WHY2[$bdf]}"; fail=1 ;;
 		esac
-		case ${R_DOPT[$bdf]}/$rt in
+		# by $lr: an armed card at its target size (route none) gets RMForceStaticBar1=0 as on the 0x610 route
+		case ${R_DOPT[$bdf]}/$lr in
 			*/skip) ;;
 			off/*) echo "  driver  no RMForceStaticBar1=0 (driver_option=off)" ;;
 			*/0x610) echo "  driver  RMForceStaticBar1=0 (0x610 route; docs/driver-option.md)" ;;
@@ -1211,7 +1214,11 @@ cmd_check() {
 			echo "  note    LAYOUT=auto (install.sh --layout auto --layout-module) hands it to the layout module (experimental)"
 		fi
 		if [ "$report" = 1 ]; then
-			rows+=("| $( { "$NVSMI" -i "$bdf" --query-gpu=name --format=csv,noheader 2>/dev/null || true; } | head -n 1) | ${P_IDS[$bdf]} | $(vbios_of "$bdf") | ${Z_MIB:-?} MiB | $lr | ${R_N[$bdf]:-?} | $(mib "${P_LEN[$bdf]}") MiB | ${dv:-?} | $(uname -r) | $([ "$SWITCH" = yes ] && echo switch || echo direct) | $(is_console "$bdf" && echo yes || echo no) | <outcome> | <issue> | $(date +%F) |")
+			# VRAM: as sized, else (a size from the config) the record for this card, else nvidia-smi
+			rv=$Z_MIB
+			[ -n "$rv" ] || { [ -n "${REC_MIB[$bdf]+x}" ] && [ "${REC_IDS[$bdf]}" = "${P_IDS[$bdf]}" ] && rv=${REC_MIB[$bdf]}; }
+			[ -n "$rv" ] || rv=$( { "$NVSMI" -i "$bdf" --query-gpu=memory.total --format=csv,noheader,nounits 2>/dev/null || true; } | head -n 1 | tr -cd '0-9')
+			rows+=("| $( { "$NVSMI" -i "$bdf" --query-gpu=name --format=csv,noheader 2>/dev/null || true; } | head -n 1) | ${P_IDS[$bdf]} | $(vbios_of "$bdf") | ${rv:-?} MiB | $lr | ${R_N[$bdf]:-?} | $(mib "${P_LEN[$bdf]}") MiB | ${dv:-?} | $(uname -r) | $([ "$SWITCH" = yes ] && echo switch || echo direct) | $(is_console "$bdf" && echo yes || echo no) | <outcome> | <issue> | $(date +%F) |")
 		fi
 	done
 	if [ "$plan_" = 1 ]; then

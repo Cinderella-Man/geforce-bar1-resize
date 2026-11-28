@@ -351,6 +351,7 @@ bridges() { # domain BDF...
 		mkdir -p "$d"
 		echo 0x060400 >"$d/class"; echo "(null)" >"$d/driver_override"
 		if [ "$n" = 1 ]; then echo 0x8086 >"$d/vendor"; echo 0x2f04 >"$d/device"; else echo 0x10b5 >"$d/vendor"; echo 0x9797 >"$d/device"; fi
+		# 17 lines as with CONFIG_PCI_IOV (PCI_NUM_RESOURCES); the prefetchable window is the second-to-last
 		{ for _ in $(seq 15); do printf '0x%016x 0x%016x 0x%016x\n' 0 0 0; done
 			printf '0x%016x 0x%016x 0x%016x\n' 0x38fea0000000 0x38ff31ffffff 0x0010220c 0 0 0; } >"$d/resource"
 	done
