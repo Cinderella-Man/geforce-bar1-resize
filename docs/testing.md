@@ -42,7 +42,7 @@ Two RTX 3080 20GB cards (`10de:2206/10de:146d`), each directly on a CPU root por
   address; an injected fault was rolled back byte for byte (4096 bytes of config space for the root port, the GPU and
   the audio function, the kernel's resources and `/proc/iomem`); the real run then placed BAR1 at exactly the
   predicted address. PCIe switches themselves are still untested on real hardware.
-- **P2P** with the [geforce-dynbar1-p2p](https://github.com/noon-at-cgn/geforce-dynbar1-p2p) driver on both 32 GiB
+- **P2P** with the [geforce-dynbar1-p2p](https://github.com/Cinderella-Man/geforce-dynbar1-p2p) driver on both 32 GiB
   cards: the integrity test passes (264 cases, 1.4 TiB copied, about 10.3 GB/s each way).
 
 Not covered on real hardware: a real PCIe switch and chips other than GA102.

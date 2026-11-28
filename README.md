@@ -109,7 +109,7 @@ template, including its output. Owners of a memory-modded RTX 4090 / 4090D 48GB:
 ## GPU-to-GPU P2P
 
 With BAR1 enlarged and `RMForceStaticBar1=0` in place, cards can copy directly to each other with the patched NVIDIA
-open kernel modules in [geforce-dynbar1-p2p](https://github.com/noon-at-cgn/geforce-dynbar1-p2p) (verified on RTX
+open kernel modules in [geforce-dynbar1-p2p](https://github.com/Cinderella-Man/geforce-dynbar1-p2p) (verified on RTX
 3080 20GB pairs).
 
 ## Credits
