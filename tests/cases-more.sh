@@ -1067,3 +1067,18 @@ c131() {
 	check "--report, size from the config: VRAM from the record" has "$CDIR/out" "^\| .* \| 10de:2206/10de:146d \| .* \| 20480 MiB \| 0x610 \| 9 \| "
 }
 run_case 131-check-display "check: the window without CONFIG_PCI_IOV, the driver line of an armed card at its target, --report's VRAM" c131
+
+c132() {
+	# check lists the bound functions below the root port only where the layout module would need them: a card behind a
+	# switch that still needs a resize, with LAYOUT not off
+	card $S1 under="$U1" fail=nospc audio=bound; vram $S1 20480
+	local aud=${S1%.0}.1
+	conf LAYOUT=off; gbr check $S1
+	check "LAYOUT=off: no bound lines" hasnt "$CDIR/out" "^  bound "
+	conf LAYOUT=auto; gbr check $S1
+	check "LAYOUT=auto, behind a switch, needs a resize: the bound audio function" has "$CDIR/out" "^  bound   $aud to "
+	card $A audio=bound; vram $A 20480
+	conf LAYOUT=auto; gbr check $A
+	check "no switch: no bound lines" hasnt "$CDIR/out" "^  bound "
+}
+run_case 132-check-bound-lines "check: bound functions listed only for a card the layout module would handle" c132

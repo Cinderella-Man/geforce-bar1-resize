@@ -80,7 +80,8 @@ The driver places the static mapping at the first 512 MiB boundary after its con
 and sizes it to VRAM minus the memory it reserves for itself; with `RMForceStaticBar1=1` it checks only that size
 against BAR1, not the offset (read from the open kernel modules 580.105.08, 610.43.02, 615.71.09 and 620.70.06; all
 of them do this). Once VRAM minus the reserved memory exceeds BAR1 minus 512 MiB, the mapping runs past the end of
-BAR1. What changed in 610 is the reserved memory: newer drivers reserve less. tronx2100 measured 467 MiB reserved
+BAR1. Turning the firmware framebuffer off (`video=efifb:off`) does not move the offset: it stayed at 512 MiB in the
+same report. What changed in 610 is the reserved memory: newer drivers reserve less. tronx2100 measured 467 MiB reserved
 with 580.178.04 (fits, 26 MiB left), 426 MiB with 610.57.04 (16 MiB too large) and 405 MiB with 620.70.06 (36 MiB
 too large).
 

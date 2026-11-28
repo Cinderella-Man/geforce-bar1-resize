@@ -11,6 +11,11 @@ rows of this table.
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | RTX 3080 20GB (memory-modded), 2 cards | `10de:2206/10de:146d` | 94.02.27.00.14 | 20480 MiB | `0x610` | 9 | 32768 MiB | 615.71.09 | Linux 7.x | direct | yes (one card) | verified | none | 2026-10 |
 | RTX 3080 20GB (memory-modded), 2 cards, NVIDIA vGPU-KVM host with 4 SR-IOV VFs per card | `10de:2206/10de:146d` | 94.02.27.00.14 | 20480 MiB | `0x610` | 9 | 32768 MiB | 580.159.01 | Linux 7.0 | direct | yes (one card) | verified | none | 2026-11 |
+| RTX 3080 20GB (memory-modded), 2 cards, Proxmox VE 9.2 host (also through LXC), Threadripper 1920X / X399, with the predecessor 3080-20gb-rebar | `10de:2206/10de:146d` | 94.02.27.00.14 | 20480 MiB | `0x610` | 9 | 32768 MiB | 610.57.04, 615.71.09 (proprietary, then open) | Linux 6.14 | direct | yes (one card) | verified | [#1](https://github.com/noon-at-cgn/geforce-bar1-resize/issues/1) | 2026-10 |
+| RTX 3080 20GB (memory-modded), 9 cards behind two PLX `10b5:9797` switches, Supermicro SYS-4028GR-TRT2 (Xeon E5 v4), layout module | `10de:2206/10de:146d` | 94.02.27.00.14 | 20480 MiB | `0x610` | 9 | 32768 MiB | 615.71.09 | Linux 6.17 | switch | no | reported | [#3](https://github.com/noon-at-cgn/geforce-bar1-resize/issues/3) | 2026-11 |
+| RTX 3080 20GB (memory-modded), 1 card on a CPU root port of the same host | `10de:2206/10de:146d` | 94.02.27.00.14 | 20480 MiB | `0x610` | 9 | 32768 MiB | 615.71.09 | Linux 6.17 | direct | no | reported | [#3](https://github.com/noon-at-cgn/geforce-bar1-resize/issues/3) | 2026-11 |
+| RTX 3090 24GB (Gigabyte), behind a PLX `10b5:9797` switch of the same host, layout module | `10de:2204/1458:403b` | 94.02.26.08.1c | 24576 MiB | `0x610` | 9 | 32768 MiB | 615.71.09 | Linux 6.17 | switch | no | reported | [#3](https://github.com/noon-at-cgn/geforce-bar1-resize/issues/3) | 2026-11 |
+| GTX 1650 4GB (TU106, MSI), Gigabyte H310M S2H 2.0, the console card | `10de:1f0a/1462:8121` | 90.06.6f.00.13 | 4096 MiB | `0x610` | 6 | 4096 MiB | 620.70.06 | Linux 7.3 | direct | yes | verified | [#5](https://github.com/noon-at-cgn/geforce-bar1-resize/issues/5) | 2026-11 |
 
 Every other card is untested: the service enlarges it when the structural checks pass, and logs it as `(untested)`.
 A card with no route to its full VRAM size (no GA102-style `0x610` block, for example a Blackwell-like layout, and a
@@ -44,11 +49,13 @@ Test commands: `results/README.md`.
 Emulated hardware covers the script's decisions, the verification and restore paths and the layout module
 ([testing.md](testing.md)), but not:
 
-- whether `0x610` latches and widens the capability on each family (Turing, GA103-GA107, Ada, A-series);
+- whether `0x610` latches and widens the capability on each family (Turing: confirmed on a TU106, [#5](https://github.com/noon-at-cgn/geforce-bar1-resize/issues/5); GA103-GA107,
+  Ada, A-series still open);
 - that BAR1 decode follows the new size, and that the driver initialises with a large BAR1 on that family, with and
   without `RMForceStaticBar1=0`;
 - the console handover to `nvidia-drm` on a real GOP framebuffer, and int10h/CSM behaviour on unload;
-- real PCIe switches, firmware e820 reservations and 64-bit MMIO limits, and a device reset followed by `repair`.
+- real PCIe switches (one report so far: two PLX switches, ten cards, [#3](https://github.com/noon-at-cgn/geforce-bar1-resize/issues/3)), firmware e820 reservations and
+  64-bit MMIO limits, and a device reset followed by `repair`.
 
 ## Help wanted: RTX 4090 / 4090D 48GB (64 GiB BAR1)
 

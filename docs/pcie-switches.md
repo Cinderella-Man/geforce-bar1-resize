@@ -1,9 +1,9 @@
 <!-- SPDX-License-Identifier: MIT -->
 # Cards behind PCIe switches (experimental)
 
-**Experimental and off by default.** The layout module is tested in QEMU on emulated switch topologies and on real
-silicon forced on a CPU root port (no switch), but not yet on real switch hardware, so `LAYOUT` is `off` in the
-shipped config and in the installer: nothing here runs unless you turn it on with `install.sh --layout auto` (or
+**Experimental and off by default.** The layout module is tested in QEMU on emulated switch topologies, on real
+silicon forced on a CPU root port (no switch), and in one report on real switch hardware (two PLX switches, ten
+cards, [#3](https://github.com/noon-at-cgn/geforce-bar1-resize/issues/3)), so `LAYOUT` is `off` in the shipped config and in the installer: nothing here runs unless you turn it on with `install.sh --layout auto` (or
 `LAYOUT=auto` in `/etc/geforce-bar1-resize.conf`, with the module built).
 
 Behind a PCIe switch the plain resize fails with `No space left on device` (`No such file or directory` on some kernels,
@@ -102,11 +102,16 @@ echo <fn> > /sys/bus/pci/drivers_probe
 The module is new. It is tested in QEMU on emulated switch topologies (nested switches, several root ports and host
 bridges, tight address space, every failure point) with Proxmox VE, Debian and Ubuntu kernels and mainline:
 [testing.md](testing.md). On real silicon it ran forced on a card below a CPU root port: the dry run's prediction was
-met, an injected fault was rolled back byte for byte and the real run placed BAR1 at the predicted address. It has not
-run on real switch hardware yet; the first report from a system with PCIe
-switches, for the previous version without the module, is
-[issue #3](https://github.com/noon-at-cgn/geforce-bar1-resize/issues/3). Reports from real hardware are welcome, with
-the *Compatibility report* issue template.
+met, an injected fault was rolled back byte for byte and the real run placed BAR1 at the predicted address.
+
+On real switch hardware it ran once, in [#3](https://github.com/noon-at-cgn/geforce-bar1-resize/issues/3): a Supermicro SYS-4028GR-TRT2 (Xeon E5 v4, Linux 6.17, driver
+615.71.09, 64-bit MMIO from 56 TiB) with two PLX `10b5:9797` switches of five cards each (nine RTX 3080 20GB and one
+RTX 3090). The plain resize failed below both switches (`No space left on device`), the module laid out both root ports
+in one batch, each with `result ok` and the windows at the predicted addresses, and all ten cards got a 32 GiB BAR1
+(`armed and resized to 32768 MiB via the layout module`). A switch with five such cards needed a window of
+`0x4802000000` (288 GiB + 32 MiB). The card on a CPU root port of the same host took the plain resize. The P2P copies
+that followed were not checked byte for byte. Reports from more systems are welcome, with the *Compatibility report*
+issue template.
 
 ## Prior art and licence
 

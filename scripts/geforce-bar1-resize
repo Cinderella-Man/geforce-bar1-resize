@@ -66,6 +66,8 @@ VERIFIED_DRIVER=615.71.09
 # ids route n driver status
 LABELS=(
 	"10de:2206/10de:146d 0x610 9 615.71.09 verified"
+	"10de:1f0a/1462:8121 0x610 6 620.70.06 verified"
+	"10de:2204/1458:403b 0x610 9 615.71.09 reported"
 )
 
 usage() { sed -n '2,/^[^#]/{/^#/s/^# \{0,1\}//p}' "$0" | sed 1d; exit "${1:-0}"; }
@@ -1114,6 +1116,10 @@ topology() { # BDF: path from the root port; sets SWITCH (yes/no)
 	[ "$n" -gt 1 ] && SWITCH=yes
 	[ "$n" -gt 0 ] || echo "  path    on a root bus, no root port above it"
 	echo "  switch  behind a PCIe switch: $SWITCH"
+	# bound functions below the root port matter only to the layout module: for a card behind a switch that still
+	# needs a resize, with LAYOUT not off (otherwise every bound function of the root port was listed for every card)
+	[ "$SWITCH" = yes ] && [ "${R_LAYOUT[$1]:-off}" != off ] || return 0
+	case ${R_ROUTE[$1]:-} in none | skip) return 0 ;; esac
 	local root f
 	root=$(root_of "$1")
 	[ -n "$root" ] || return 0
