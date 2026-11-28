@@ -968,3 +968,62 @@ c127() {
 	check "uninstall: the user's =0 goes too" absent "$ROOT/$OPTF"
 }
 run_case 127-driver-option-once "keys= RMForceStaticBar1=0 on a card with ours: written once; ours kept when keys= goes" c127
+
+# --- forced P2P without static BAR1 on GeForce Blackwell (docs/driver-option.md) ----------------------------------------
+FP_W1="ForceP2P without RMForceStaticBar1=1, BAR1 16384 MiB, VRAM 16311 MiB: the driver can report P2P while every copy loses its data$"
+FP_W2="Blackwell's BAR1 P2P needs static BAR1: add RMForceStaticBar1=1 and RMIncreaseRsvdMemorySizeMB to its keys=, then check the data \(docs/driver-option\.md\)$"
+c128() {
+	# ForceP2P on a 16 GB Blackwell card (BAR1 = VRAM) without RMForceStaticBar1=1: the driver offers P2P and the copies
+	# are lost, so a warning in plan, boot, check and driver-option, on every driver version. None with static BAR1 and
+	# RMIncreaseRsvdMemorySizeMB, with ForceP2P=0, or on a card that is not GeForce Blackwell. BAR1 below VRAM (a 32 GB
+	# card at 16 GiB): static BAR1 cannot work, leave ForceP2P off
+	sb16 $A; sb16 $B; sb16 $C
+	card $D layout=gb; vram $D 20480
+	card $E layout=gb id=10de:2b85 sub=10de:2b85 bar1=16384 rbbc=0007fc00; vram $E 32607
+	echo 620.70.06 >"$FAKE/nvidia-version"
+	conf 'declare -A CARD=(' "  [$A]=\"keys=ForceP2P=0x11;RMPcieP2PType=1;\"" \
+		"  [$B]=\"keys=ForceP2P=0x11;RMForceStaticBar1=1;RMIncreaseRsvdMemorySizeMB=24;\"" "  [$C]=\"keys=ForceP2P=0;\"" \
+		"  [$D]=\"keys=ForceP2P=0x11;\"" "  [$E]=\"keys=ForceP2P=0x11;\"" ')'
+	local w2e="Blackwell's BAR1 P2P needs static BAR1, which needs BAR1 >= VRAM; leave ForceP2P off for this card \(docs/driver-option\.md\)$"
+	boot --dry-run
+	check "plan: warning" has "$CDIR/out" "$A warning: $FP_W1"
+	check "plan: the fix" has "$CDIR/out" "$A $FP_W2"
+	check "plan: BAR1 < VRAM: leave ForceP2P off" has "$CDIR/out" "$E $w2e"
+	check "plan: BAR1 < VRAM: the numbers" has "$CDIR/out" "$E warning: ForceP2P without RMForceStaticBar1=1, BAR1 16384 MiB, VRAM 32607 MiB: "
+	check "plan: none with static BAR1 and the reserve, ForceP2P=0 or not Blackwell" eq "$(grep -cE "($B|$C|$D) warning: " "$CDIR/out")" 0
+	boot; check "boot rc 0" eq "$RC" 0
+	check "boot: two warnings, once each" eq "$(grep -c "$A warning: $FP_W1" "$CDIR/out")/$(grep -c ' warning: ' "$CDIR/out")" 1/2
+	check "boot: nothing written to the Blackwell card" eq "$(count $A writes)/$(count $A resizes)/$(bar_mib $A)" 0/0/16384
+	gbr check; check "check: warning" has "$CDIR/out" "^  warning $FP_W1"
+	check "check: the fix" has "$CDIR/out" "^  note    $FP_W2"
+	check "check: two cards warned" eq "$(grep -c '^  warning ' "$CDIR/out")" 2
+	gbr driver-option --write; check "write rc 0" eq "$RC" 0
+	check "write: the two warnings" eq "$(grep -cE "^($A|$E) warning: ForceP2P " "$CDIR/out")/$(grep -c 'warning: ' "$CDIR/out")" 2/2
+	check "write: the keys as given" opt_is "pci=$A;ForceP2P=0x11;RMPcieP2PType=1;pci=$B;ForceP2P=0x11;RMForceStaticBar1=1;RMIncreaseRsvdMemorySizeMB=24;pci=$C;ForceP2P=0;pci=$D;ForceP2P=0x11;pci=$E;ForceP2P=0x11;"
+	echo 580.105.08 >"$FAKE/nvidia-version"
+	boot --dry-run; check "driver 580: the same warning" has "$CDIR/out" "$A warning: $FP_W1"
+}
+run_case 128-forced-p2p-hint "ForceP2P without static BAR1 on a 16 GB Blackwell card: one warning in plan, boot, check, driver-option; none otherwise" c128
+
+c129() {
+	# the global NVreg_RegistryDwords counts for keys the card's own group does not set (the driver looks a key up in the
+	# card's keys first, then the global ones); the last such line wins, also across files
+	sb16 $A
+	echo 620.70.06 >"$FAKE/nvidia-version"
+	echo 'options nvidia NVreg_RegistryDwords="ForceP2P=0x11;RMPcieP2PType=1"' >"$ROOT/etc/modprobe.d/p2p.conf"
+	boot --dry-run; check "global ForceP2P: the forced-P2P warning" has "$CDIR/out" "$A warning: $FP_W1"
+	echo 'options nvidia NVreg_RegistryDwords="ForceP2P=0x11;RMForceStaticBar1=1;"' >"$ROOT/etc/modprobe.d/p2p.conf"
+	boot --dry-run; check "global static BAR1 too: the static BAR1 warning instead" has "$CDIR/out" "$A warning: $SB_W1 620\.70\.06 may fail"
+	check "  and not the forced-P2P one" hasnt "$CDIR/out" "$A warning: ForceP2P"
+	gbr check; check "check: the static BAR1 warning" has "$CDIR/out" "^  warning $SB_W1 620\.70\.06 may fail"
+	conf 'declare -A CARD=(' "  [$A]=\"keys=RMForceStaticBar1=0;\"" ')'
+	boot --dry-run; check "the card's =0 wins over the global =1: forced-P2P warning" has "$CDIR/out" "$A warning: $FP_W1"
+	gbr driver-option --print; check "driver-option: the same" has "$CDIR/out" "^$A warning: $FP_W1"
+	conf ""
+	echo 'options nvidia NVreg_RegistryDwords="ForceP2P=0x11"' >"$ROOT/etc/modprobe.d/10-a.conf"
+	echo 'options nvidia NVreg_RegistryDwords="RMPcieP2PType=1"' >"$ROOT/etc/modprobe.d/p2p.conf"
+	boot --dry-run; check "a later file's line replaces the earlier one: no warning" hasnt "$CDIR/out" "$A warning: "
+	echo 'options nvidia NVreg_RegistryDwordsPerDevice="pci=0000:99:00.0;ForceP2P=0x11;"' >"$ROOT/etc/modprobe.d/p2p.conf"
+	boot --dry-run; check "a per-device line is no global line" has "$CDIR/out" "$A warning: $FP_W1"
+}
+run_case 129-global-keys "the global NVreg_RegistryDwords counts for both hints; the card's own keys win; the last line wins" c129

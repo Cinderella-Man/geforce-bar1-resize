@@ -1061,7 +1061,7 @@ cmd_boot() {
 		[ "$rt" != none ] || { xve_check "$bdf" >/dev/null 2>&1; S_610_OF[$bdf]=$S_610; [ -n "$S_610" ] && [ $(((0x$S_610 >> 11) & 1)) = 1 ] && lr=0x610; }
 		[ -z "${R_HEAD[$bdf]}" ] || log "$bdf ${P_IDS[$bdf]} ($(label "$bdf" "$lr" "${R_N[$bdf]}")) ${R_HEAD[$bdf]}"
 		card_cfg "$bdf" "${P_IDS[$bdf]}"
-		static_bar1_hint "$bdf" "$(card_keys "$bdf")" "$(bar1_after "$bdf")"
+		static_bar1_hint "$bdf" "$(global_keys)$(card_keys "$bdf")" "$(bar1_after "$bdf")"
 		[ -z "$W1" ] || { log "$bdf warning: $W1"; log "$bdf $W2"; }
 		if [ "$dry" = 1 ]; then dry_card "$bdf"; else run_card "$bdf"; fi
 		[ -n "${RESULT[$bdf]:-}" ] || RESULT[$bdf]=stock
@@ -1190,7 +1190,7 @@ cmd_check() {
 			on/resize | on/none) echo "  driver  RMForceStaticBar1=0 (driver_option=on)" ;;
 			auto/resize) echo "  driver  static BAR1 kept, no RMForceStaticBar1=0 (resize only; driver_option=on adds it)" ;;
 		esac
-		static_bar1_hint "$bdf" "$(card_keys "$bdf")" "$(bar1_after "$bdf")"
+		static_bar1_hint "$bdf" "$(global_keys)$(card_keys "$bdf")" "$(bar1_after "$bdf")"
 		[ -z "$W1" ] || printf '  warning %s\n  note    %s\n' "$W1" "$W2"
 		if [ "$SWITCH" = yes ] && [ "$rt" != none ] && [ "$rt" != skip ]; then
 			echo "  note    behind a PCIe switch: the plain resize usually fails with ENOSPC there"
@@ -1413,6 +1413,34 @@ card_keys() { # BDF
 	done < <(modprobe_dirs)
 	echo "$out$C_KEYS"
 }
+# the global keys the driver gets ("K=V;...;"): the last NVreg_RegistryDwords value of the modprobe.d lines, in the same
+# file order as card_keys (one string per module load, so a later line replaces an earlier one). The driver looks a key
+# up in the card's own keys first, then in these (regFindRegistryEntry), so "$(global_keys)$(card_keys BDF)" read with
+# key_last gives the value the driver uses. Options on the kernel command line are not read.
+global_keys() {
+	local d f val out=""
+	while IFS= read -r d; do
+		for f in "$d"/*.conf; do
+			[ -e "$f" ] || continue
+			while IFS= read -r val; do
+				val=${val#*NVreg_RegistryDwords=}
+				if [[ $val == \"* ]]; then val=${val#\"} val=${val%%\"*}; else val=${val%%[[:space:]]*}; fi
+				val=${val//[[:space:]]/} out=""
+				[ -z "$val" ] || out="${val%;};"
+			done < <(grep -E '^[[:space:]]*options[[:space:]]+nvidia[[:space:]].*NVreg_RegistryDwords=' "$f" 2>/dev/null)
+		done
+	done < <(modprobe_dirs)
+	echo "$out"
+}
+# GeForce Blackwell (GB202, GB203, GB206, GB207, GB205: the device-ID blocks geforce-dynbar1-p2p's contrib/chips.sh
+# uses), whose BAR1 P2P in NVIDIA's own driver runs through static BAR1
+is_gb20x() { # vvvv:dddd/ssss:ssss
+	local d
+	[[ $1 =~ ^10de:([0-9a-f]{4}) ]] || return 1
+	d=$((16#${BASH_REMATCH[1]}))
+	{ [ "$d" -ge $((0x2b80)) ] && [ "$d" -lt $((0x2c80)) ]; } || { [ "$d" -ge $((0x2d00)) ] && [ "$d" -lt $((0x2e00)) ]; } ||
+		{ [ "$d" -ge $((0x2f00)) ] && [ "$d" -lt $((0x2f80)) ]; }
+}
 key_last() { # "K=V;..." KEY -> the last value of KEY (the one the driver uses), or nothing
 	local t v=""
 	local -a toks
@@ -1444,16 +1472,35 @@ next_driver() { # BDF
 # which grows the reserve and so shrinks the mapping. The driver places the static mapping at 512 MiB and checks only
 # that its size fits in BAR1; from driver 610 it reserves less VRAM, so with BAR1 < VRAM + 512 MiB the mapping can run
 # past the end of BAR1. With BAR1 < VRAM it fails on every driver version: remove the key (docs/driver-option.md).
-# Sets W1 and W2, empty when there is nothing to say; at most once per card and run.
+# The other way round, on GeForce Blackwell with BAR1 < VRAM + 512 MiB: P2P forced (ForceP2P not 0) without static
+# BAR1. The driver then reports P2P (topo OK, cudaDeviceCanAccessPeer 1) while every copy loses its data, without an
+# error (docs/driver-option.md); that hint names the fix, or says to leave ForceP2P off when BAR1 < VRAM.
+# keys: the global keys, then the card's (global_keys, card_keys). Sets W1 and W2, empty when there is nothing to say;
+# at most once per card and run.
 SB_DONE=" "
 static_bar1_hint() { # BDF keys BAR1-MiB
 	local bdf=$1 vram drv
 	W1="" W2=""
-	[[ $SB_DONE != *" $bdf "* ]] && [ "$(dword "$(key_last "$2" RMForceStaticBar1)")" = 1 ] || return 0
-	[ "$(dword "$(key_last "$2" RMIncreaseRsvdMemorySizeMB)")" = 0 ] || return 0
+	[[ $SB_DONE != *" $bdf "* ]] || return 0
+	if [ "$(dword "$(key_last "$2" RMForceStaticBar1)")" != 1 ]; then
+		[ "$(dword "$(key_last "$2" ForceP2P)")" != 0 ] && is_gb20x "${P_IDS[$bdf]:-}" || return 0
+	else
+		[ "$(dword "$(key_last "$2" RMIncreaseRsvdMemorySizeMB)")" = 0 ] || return 0
+	fi
 	if [ -n "$VRAM_ARG" ]; then vram=$VRAM_ARG
 	elif [ -n "${REC_MIB[$bdf]+x}" ] && [ "${REC_IDS[$bdf]}" = "${P_IDS[$bdf]}" ]; then vram=${REC_MIB[$bdf]}
 	else return 0; fi
+	if [ "$(dword "$(key_last "$2" RMForceStaticBar1)")" != 1 ]; then
+		[ "$3" -lt $((vram + 512)) ] || return 0
+		SB_DONE+="$bdf "
+		W1="ForceP2P without RMForceStaticBar1=1, BAR1 $3 MiB, VRAM $vram MiB: the driver can report P2P while every copy loses its data"
+		if [ "$3" -lt "$vram" ]; then
+			W2="Blackwell's BAR1 P2P needs static BAR1, which needs BAR1 >= VRAM; leave ForceP2P off for this card (docs/driver-option.md)"
+		else
+			W2="Blackwell's BAR1 P2P needs static BAR1: add RMForceStaticBar1=1 and RMIncreaseRsvdMemorySizeMB to its keys=, then check the data (docs/driver-option.md)"
+		fi
+		return 0
+	fi
 	if [ "$3" -lt "$vram" ]; then
 		SB_DONE+="$bdf "
 		W1="RMForceStaticBar1=1 with BAR1 $3 MiB, VRAM $vram MiB: no driver version can initialize the card"
@@ -1591,7 +1638,7 @@ cmd_driver_option() {
 		g+=$k
 		[ "$g" = "pci=$bdf;" ] || line+=$g
 		if [[ " ${SCOPE[*]} " == *" $bdf "* ]]; then
-			static_bar1_hint "$bdf" "${g#"pci=$bdf;"}" "$(bar1_after "$bdf")"
+			static_bar1_hint "$bdf" "$(global_keys)${g#"pci=$bdf;"}" "$(bar1_after "$bdf")"
 			[ -z "$W1" ] || hints+=("$bdf warning: $W1" "$bdf $W2")
 		fi
 	done

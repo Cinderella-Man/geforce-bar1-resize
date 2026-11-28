@@ -105,9 +105,20 @@ declare -A CARD=(
 )
 ```
 
+**Without static BAR1 the copies are lost, without an error.** In the same report, with P2P forced on
+(`ForceP2P=0x11` and the other P2P keys) but no `RMForceStaticBar1=1`, the driver still reported P2P
+(`nvidia-smi topo -p2p r` `OK`, `cudaDeviceCanAccessPeer` 1), and every copy between the cards silently lost its data:
+the destination stayed unchanged while the copies reported 69-72 GB/s, far more than the PCIe link carries. A driver
+patch that forces P2P on in its code does the same as the keys. So on such a card `OK` proves nothing: copy a known
+pattern to the other card and compare it there before using P2P (for example
+[`p2p_patterns`](https://github.com/Cinderella-Man/how-to-enable-p2p-on-nvidia-gpus/blob/main/tools/p2p_patterns.cu),
+`cewbi` and `cerbi`, which needs only `nvcc`), and suspect any copy faster than the link.
+
 geforce-bar1-resize warns about such a card in the boot log, in `check` and in `driver-option` when the last
-`RMForceStaticBar1` in its group (the option files, then `keys=`) is `1` and it has no `RMIncreaseRsvdMemorySizeMB`
-(or `0`). Values are read as the driver reads them: `1`, `0x1` and `01` all mean `1`. Its BAR1 after the planned
+`RMForceStaticBar1` it gets is `1` and it has no `RMIncreaseRsvdMemorySizeMB` (or `0`). The keys a card gets are its
+group in the option files and its `keys=`, and, for keys the card's group does not set, the global
+`NVreg_RegistryDwords` (the last such line in the option files), as the driver looks them up: the card's own keys
+first, then the global ones. Options on the kernel command line are not read. Values are read as the driver reads them: `1`, `0x1` and `01` all mean `1`. Its BAR1 after the planned
 resize and its VRAM decide which warning it gets:
 
 - **BAR1 at least VRAM but less than VRAM + 512 MiB**, driver 610 or later: add `RMIncreaseRsvdMemorySizeMB`. The
@@ -117,6 +128,12 @@ resize and its VRAM decide which warning it gets:
   `RMIncreaseRsvdMemorySizeMB` reserves the difference. Without it, when the mapping is larger than the whole BAR1 the
   driver refuses the key (`NV_ERR_INVALID_REGISTRY_KEY`; the kernel log says `is not large enough to map FB size`),
   and when it fits it still runs past the end of BAR1. Either way the card does not initialize.
+
+It also warns the other way round, for a GeForce Blackwell card (GB202, GB203, GB205, GB206, GB207, by PCI device ID)
+whose BAR1 is less than VRAM + 512 MiB, when `ForceP2P` is set to anything but `0` and `RMForceStaticBar1` is not `1`:
+the silent data loss above. The fix is static BAR1 with `RMIncreaseRsvdMemorySizeMB`, then a check of the data; on a
+card whose BAR1 is below its VRAM static BAR1 cannot work, so the warning says to leave `ForceP2P` off for it. A patch
+that forces P2P in the driver's code instead of `ForceP2P` is not visible to the tool.
 
 Without a known VRAM (record or `check --vram`) there is no warning. It is a hint only and changes no write, route,
 file or exit status. The boot log (timestamps left out) and `driver-option` show it as below; `record` logs the
@@ -133,6 +150,13 @@ A 20 GB card left at a 256 MiB BAR1 (for example one the tool skips):
 ```
 0000:01:00.0 warning: RMForceStaticBar1=1 with BAR1 256 MiB, VRAM 20480 MiB: no driver version can initialize the card
 0000:01:00.0 forced static BAR1 needs BAR1 >= VRAM; remove RMForceStaticBar1 for this card (docs/driver-option.md)
+```
+
+A 16 GB RTX 50 card with `ForceP2P=0x11` and no static BAR1:
+
+```
+0000:01:00.0 warning: ForceP2P without RMForceStaticBar1=1, BAR1 16384 MiB, VRAM 16311 MiB: the driver can report P2P while every copy loses its data
+0000:01:00.0 Blackwell's BAR1 P2P needs static BAR1: add RMForceStaticBar1=1 and RMIncreaseRsvdMemorySizeMB to its keys=, then check the data (docs/driver-option.md)
 ```
 
 Reported by tronx2100 in [#4](https://github.com/noon-at-cgn/geforce-bar1-resize/issues/4), with the full logs.
