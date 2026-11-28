@@ -51,6 +51,7 @@ STATE_DIR=${GBR_STATE_DIR:-$R/etc/geforce-bar1-resize}
 VRAM_FILE=$STATE_DIR/vram
 RUN_DIR=${GBR_RUN_DIR:-/run/geforce-bar1-resize}
 MODPROBE_DIR=${GBR_MODPROBE_DIR:-$R/etc/modprobe.d}
+CMDLINE=${GBR_CMDLINE:-/proc/cmdline}
 OPT_FILE=$MODPROBE_DIR/zz-geforce-bar1-resize.conf
 OLD_OPT_FILE=$MODPROBE_DIR/zz-nvidia-static-bar1.conf
 # install.sh migration: the old option file's groups, read from its copy after the file was moved away
@@ -1214,7 +1215,7 @@ cmd_check() {
 			auto/resize) echo "  driver  static BAR1 kept, no RMForceStaticBar1=0 (resize only; driver_option=on adds it)" ;;
 		esac
 		static_bar1_hint "$bdf" "$(global_keys)$(card_keys "$bdf")" "$(bar1_after "$bdf")"
-		[ -z "$W1" ] || printf '  warning %s\n  note    %s\n' "$W1" "$W2"
+		[ -z "$W1" ] || { printf '  warning %s\n  note    %s\n' "$W1" "$W2"; rsvd_note "$bdf" "$(global_keys)$(card_keys "$bdf")"; }
 		if [ "$SWITCH" = yes ] && [ "$rt" != none ] && [ "$rt" != skip ]; then
 			echo "  note    behind a PCIe switch: the plain resize usually fails with ENOSPC there"
 			echo "  note    LAYOUT=auto (install.sh --layout auto --layout-module) hands it to the layout module (experimental)"
@@ -1398,24 +1399,37 @@ add_keys() { # BDF "K=V;K=V;" [config]
 zeros() { local s=";$1" c=0; while [[ $s == *";RMForceStaticBar1=0;"* ]]; do s=${s/;RMForceStaticBar1=0;/;}; c=$((c + 1)); done; echo "$c"; }
 # per-device groups of the NVreg_RegistryDwordsPerDevice lines (not commented out) of a file: "bdf keys" lines
 groups_of() {
-	local f=$1 val t bdf="" keys=""
-	local -a toks
+	local f=$1 val
 	while IFS= read -r val; do
 		val=${val#*NVreg_RegistryDwordsPerDevice=}
 		if [[ $val == \"* ]]; then val=${val#\"} val=${val%%\"*}; else val=${val%%[[:space:]]*}; fi
-		IFS=';' read -r -a toks <<<"$val"
-		bdf="" keys=""
-		for t in "${toks[@]}"; do
-			t=${t//[[:space:]]/}
-			if [[ ${t,,} == pci=* ]]; then
-				[ -z "$bdf" ] || echo "$bdf $keys"
-				bdf=$(norm_bdf "${t#*=}") keys=""
-			elif [ -n "$t" ]; then
-				keys+="$t;"
-			fi
-		done
-		[ -z "$bdf" ] || echo "$bdf $keys"
+		groups_of_value "$val"
 	done < <(grep -E '^[[:space:]]*options[[:space:]]+nvidia[[:space:]].*NVreg_RegistryDwordsPerDevice=' "$f" 2>/dev/null)
+}
+# groups_of_value "pci=...;K=V;...": one "BDF keys" line per group
+groups_of_value() {
+	local t bdf="" keys=""
+	local -a toks
+	IFS=';' read -r -a toks <<<"$1"
+	for t in "${toks[@]}"; do
+		t=${t//[[:space:]]/}
+		if [[ ${t,,} == pci=* ]]; then
+			[ -z "$bdf" ] || echo "$bdf $keys"
+			bdf=$(norm_bdf "${t#*=}") keys=""
+		elif [ -n "$t" ]; then
+			keys+="$t;"
+		fi
+	done
+	[ -z "$bdf" ] || echo "$bdf $keys"
+}
+# cmdline_param NAME: the value of nvidia.NAME on the kernel command line (the last one), exit 1 when it is not there.
+# modprobe passes the command line's module options after those of modprobe.d, so for the nvidia module they win.
+cmdline_param() {
+	local v
+	v=$(grep -oE "(^|[[:space:]])\"?nvidia\.$1=(\"[^\"]*\"|[^[:space:]\"]*)" "$CMDLINE" 2>/dev/null | tail -n 1) || return 1
+	[ -n "$v" ] || return 1
+	v=${v#*"nvidia.$1="} v=${v#\"} v=${v%\"}
+	echo "$v"
 }
 modprobe_dirs() {
 	if [ -n "${GBR_MODPROBE_DIR:-}" ]; then echo "$MODPROBE_DIR"; return; fi
@@ -1438,12 +1452,18 @@ card_keys() { # BDF
 			while read -r b k; do [ "$b" != "$1" ] || out+=$k; done < <(groups_of "$f")
 		done
 	done < <(modprobe_dirs)
+	# on the kernel command line the per-device string replaces the option files' (modprobe passes it last)
+	if k=$(cmdline_param NVreg_RegistryDwordsPerDevice); then
+		out=""
+		while read -r b f; do [ "$b" != "$1" ] || out+=$f; done < <(groups_of_value "$k")
+		echo "$out"; return
+	fi
 	echo "$out$C_KEYS"
 }
 # the global keys the driver gets ("K=V;...;"): the last NVreg_RegistryDwords value of the modprobe.d lines, in the same
 # file order as card_keys (one string per module load, so a later line replaces an earlier one). The driver looks a key
 # up in the card's own keys first, then in these (regFindRegistryEntry), so "$(global_keys)$(card_keys BDF)" read with
-# key_last gives the value the driver uses. Options on the kernel command line are not read.
+# key_last gives the value the driver uses. nvidia.NVreg_RegistryDwords on the kernel command line replaces them.
 global_keys() {
 	local d f val out=""
 	while IFS= read -r d; do
@@ -1457,6 +1477,8 @@ global_keys() {
 			done < <(grep -E '^[[:space:]]*options[[:space:]]+nvidia[[:space:]].*NVreg_RegistryDwords=' "$f" 2>/dev/null)
 		done
 	done < <(modprobe_dirs)
+	# the kernel command line's value replaces the option files' (modprobe passes it last)
+	if val=$(cmdline_param NVreg_RegistryDwords); then out=$val; [ -z "$out" ] || out="${out%;};"; fi
 	echo "$out"
 }
 # GeForce Blackwell (GB202, GB203, GB206, GB207, GB205: the device-ID blocks geforce-dynbar1-p2p's contrib/chips.sh
@@ -1542,6 +1564,22 @@ static_bar1_hint() { # BDF keys BAR1-MiB
 	SB_DONE+="$bdf "
 	W1="RMForceStaticBar1=1 with BAR1 $3 MiB, VRAM $vram MiB: $drv may fail to initialize the card"
 	W2="the static mapping starts at 512 MiB; add RMIncreaseRsvdMemorySizeMB to its keys= (docs/driver-option.md)"
+}
+# check only, with the driver running the card: the RMIncreaseRsvdMemorySizeMB that makes the static mapping fit,
+# from nvidia-smi's VRAM total and reserved memory and the card's BAR1 (tronx2100's formula, docs/driver-option.md).
+# A value already set is in the reserved memory nvidia-smi shows; what is missing comes on top of it.
+rsvd_note() { # BDF keys
+	local t r dv b d n v
+	IFS=', ' read -r t r dv < <( { "$NVSMI" -i "$1" --query-gpu=memory.total,memory.reserved,driver_version --format=csv,noheader,nounits 2>/dev/null || true; } | head -n 1)
+	[[ $t =~ ^[0-9]+$ && $r =~ ^[0-9]+$ ]] || return 0
+	b=$(bar1_after "$1") v=$(dword "$(key_last "$2" RMIncreaseRsvdMemorySizeMB)")
+	d=$(((t - r + 2) - (b - 512)))
+	n=$(((d + 9) / 2))
+	if [ "$d" -le -8 ]; then
+		echo "  note    static BAR1 fits on driver $dv $([ "$v" = 0 ] && echo "without RMIncreaseRsvdMemorySizeMB" || echo "with RMIncreaseRsvdMemorySizeMB=$v") (VRAM $t MiB, reserved $r MiB, BAR1 $b MiB)"
+	else
+		echo "  note    for static BAR1 on driver $dv: RMIncreaseRsvdMemorySizeMB=$((v + n)) (VRAM $t MiB, reserved $r MiB, BAR1 $b MiB; recompute after a driver change)"
+	fi
 }
 cmd_driver_option() {
 	local mode=print adopt=0 quiet=0 bdf line f d enl=() list=() content tmp stamp foreign=() g dv

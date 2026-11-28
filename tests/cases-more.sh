@@ -1082,3 +1082,33 @@ c132() {
 	check "no switch: no bound lines" hasnt "$CDIR/out" "^  bound "
 }
 run_case 132-check-bound-lines "check: bound functions listed only for a card the layout module would handle" c132
+
+c133() {
+	# nvidia.NVreg_RegistryDwords and ...PerDevice on the kernel command line replace the option files' values (modprobe
+	# passes them last); check computes RMIncreaseRsvdMemorySizeMB from nvidia-smi when the driver runs the card
+	sb16 $A
+	echo 620.70.06 >"$FAKE/nvidia-version"
+	echo 'BOOT_IMAGE=/vmlinuz root=UUID=x ro quiet nvidia.NVreg_RegistryDwords="ForceP2P=0x11;RMPcieP2PType=1" splash' >"$FAKE/cmdline"
+	boot --dry-run; check "command line global ForceP2P: the forced-P2P warning" has "$CDIR/out" "$A warning: $FP_W1"
+	echo 'options nvidia NVreg_RegistryDwords="ForceP2P=0x11;RMForceStaticBar1=1;"' >"$ROOT/etc/modprobe.d/p2p.conf"
+	boot --dry-run; check "the command line replaces the option file's global keys (no static BAR1)" has "$CDIR/out" "$A warning: $FP_W1"
+	echo 'quiet nvidia.NVreg_RegistryDwords=ForceP2P=0x11;RMForceStaticBar1=1' >"$FAKE/cmdline"
+	boot --dry-run; check "unquoted on the command line, static BAR1 forced: the static BAR1 warning" has "$CDIR/out" "$A warning: $SB_W1 620\.70\.06 may fail"
+	echo "quiet nvidia.NVreg_RegistryDwordsPerDevice=pci=$A;RMForceStaticBar1=0;" >"$FAKE/cmdline"
+	echo "options nvidia NVreg_RegistryDwords=\"ForceP2P=0x11;\" NVreg_RegistryDwordsPerDevice=\"pci=$A;RMForceStaticBar1=1;\"" >"$ROOT/etc/modprobe.d/p2p.conf"
+	boot --dry-run; check "the command line's per-device =0 replaces the file's =1: forced-P2P warning" has "$CDIR/out" "$A warning: $FP_W1"
+	: >"$FAKE/cmdline"
+	boot --dry-run; check "without it, the file's per-device =1: static BAR1 warning" has "$CDIR/out" "$A warning: $SB_W1 620\.70\.06 may fail"
+	rm "$ROOT/etc/modprobe.d/p2p.conf"
+	# the reserve, tronx2100's numbers: 620.70.06 reserves 405 MiB of 16311 (36 MiB short: 22); 580.178.04 467 (fits)
+	conf 'declare -A CARD=(' "  [$A]=\"keys=ForceP2P=0x11;\"" ')'
+	echo "$A, 16311, 405, 620.70.06" >"$FAKE/smi-mem"
+	gbr check $A; check "check: the forced-P2P warning" has "$CDIR/out" "^  warning $FP_W1"
+	check "check: the reserve for 620" has "$CDIR/out" "^  note    for static BAR1 on driver 620\.70\.06: RMIncreaseRsvdMemorySizeMB=22 \(VRAM 16311 MiB, reserved 405 MiB, BAR1 16384 MiB; recompute after a driver change\)$"
+	echo "$A, 16311, 467, 580.178.04" >"$FAKE/smi-mem"
+	gbr check $A; check "check: fits on 580" has "$CDIR/out" "^  note    static BAR1 fits on driver 580\.178\.04 without RMIncreaseRsvdMemorySizeMB \(VRAM 16311 MiB, reserved 467 MiB, BAR1 16384 MiB\)$"
+	rm "$FAKE/smi-mem"
+	gbr check $A; check "check: no nvidia-smi answer, no note" hasnt "$CDIR/out" "RMIncreaseRsvdMemorySizeMB=[0-9]+ \(VRAM"
+	boot --dry-run; check "boot: never the reserve note (no nvidia-smi at boot)" hasnt "$CDIR/out" "reserved [0-9]+ MiB"
+}
+run_case 133-cmdline-reserve "kernel command line keys replace the option files'; check computes RMIncreaseRsvdMemorySizeMB" c133

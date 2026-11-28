@@ -96,7 +96,14 @@ deficit = (total - reserved + 2) - (BAR1 - 512)
 RMIncreaseRsvdMemorySizeMB = ceil((deficit + 8) / 2)
 ```
 
-Recompute it after every driver change. To have the option file carry the keys, add them to the card's `keys=` in
+Recompute it after every driver change. With the driver running the card (for example before static BAR1 is forced),
+`geforce-bar1-resize check` prints the value under the warning, from nvidia-smi's figures:
+
+```
+  note    for static BAR1 on driver 620.70.06: RMIncreaseRsvdMemorySizeMB=22 (VRAM 16311 MiB, reserved 405 MiB, BAR1 16384 MiB; recompute after a driver change)
+```
+
+The formula gives 22 for the report's 620.70.06 figures; the reporter used 24, which leaves a little more room. To have the option file carry the keys, add them to the card's `keys=` in
 `/etc/geforce-bar1-resize.conf` (applied last), next to any P2P keys you use, then run
 `sudo geforce-bar1-resize driver-option --write` and reboot:
 
@@ -119,7 +126,8 @@ geforce-bar1-resize warns about such a card in the boot log, in `check` and in `
 `RMForceStaticBar1` it gets is `1` and it has no `RMIncreaseRsvdMemorySizeMB` (or `0`). The keys a card gets are its
 group in the option files and its `keys=`, and, for keys the card's group does not set, the global
 `NVreg_RegistryDwords` (the last such line in the option files), as the driver looks them up: the card's own keys
-first, then the global ones. Options on the kernel command line are not read. Values are read as the driver reads them: `1`, `0x1` and `01` all mean `1`. Its BAR1 after the planned
+first, then the global ones. `nvidia.NVreg_RegistryDwords=` and `nvidia.NVreg_RegistryDwordsPerDevice=` on the kernel
+command line replace the option files' values, as modprobe passes them last. Values are read as the driver reads them: `1`, `0x1` and `01` all mean `1`. Its BAR1 after the planned
 resize and its VRAM decide which warning it gets:
 
 - **BAR1 at least VRAM but less than VRAM + 512 MiB**, driver 610 or later: add `RMIncreaseRsvdMemorySizeMB`. The
