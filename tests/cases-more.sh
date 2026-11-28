@@ -1027,3 +1027,21 @@ c129() {
 	boot --dry-run; check "a per-device line is no global line" has "$CDIR/out" "$A warning: $FP_W1"
 }
 run_case 129-global-keys "the global NVreg_RegistryDwords counts for both hints; the card's own keys win; the last line wins" c129
+
+c130() {
+	# a failed disarm leaves the card armed at its stock BAR1, which no driver may get (docs/hardware.md): held after
+	# back_off (here: the capability did not widen), and in the layout phase it keeps its hold while the others go
+	card $A latch=1; vram $A 20480; touch "$FAKE/cfg/$A/no-widen"
+	conf "CARDS=\"$A\""; boot; check "rc 0" eq "$RC" 0
+	check "back_off: disarm failed" has "$CDIR/out" "$A capability did not widen to 32768 MiB \(before 00001c00, after 00001c00\), and disarm failed \("
+	check "back_off: held" eq "$(ovr $A)" geforce-bar1-hold
+	check "back_off: log" has "$CDIR/out" "$A armed at its stock BAR1 \(disarm failed\): driver_override geforce-bar1-hold set, reboot required$"
+	card $S1 under="$U1" fail=nospc latch=1; card $S2 under="$U2" fail=nospc; vram $S1 20480; vram $S2 20480
+	conf LAYOUT=auto "CARDS=\"$S1 $S2\""; echo nospace >"$FAKE/layout-mode"; boot
+	check "layout: disarm failed" has "$CDIR/out" "$S1 layout did not resize BAR1 and disarm failed \("
+	check "layout: its hold stays" has "$CDIR/out" "$S1 armed at its stock BAR1 \(disarm failed\): its driver hold stays, reboot required$"
+	check "layout: held, the other released" eq "$(ovr $S1)/$(ovr $S2)" "geforce-bar1-hold/"
+	check "layout: hold kept logged" has "$CDIR/out" "driver hold kept on .*${S1#0000:}"
+	back_stock $S2
+}
+run_case 130-disarm-failed-held "a failed disarm: the card is held (back_off, the last resize branch, the layout phase), the others released" c130

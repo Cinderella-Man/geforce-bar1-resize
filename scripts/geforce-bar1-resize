@@ -34,8 +34,8 @@
 #           still backs off to stock)
 #   skip    anything else, with the reason
 # Every write is verified; a card that cannot be resized is disarmed to the 0x610 value it had before the run
-# (back_off), a card whose BARs disagree with the kernel after a failed resize gets driver_override
-# geforce-bar1-hold (reboot required). Behind a PCIe switch the plain resize fails (ENOSPC, or ENOENT on 6.14-era
+# (back_off), a card whose BARs disagree with the kernel after a failed resize, or that stays armed at its stock BAR1
+# because the disarm failed, gets driver_override geforce-bar1-hold (reboot required). Behind a PCIe switch the plain resize fails (ENOSPC, or ENOENT on 6.14-era
 # kernels); with LAYOUT=auto those cards go to the gbr_layout kernel module, in batches of one size index and at
 # most 4 root ports, while every unbound function below those root ports is held (driver_override
 # geforce-bar1-hold), and every card is resolved before the hold is released.
@@ -587,6 +587,8 @@ back_off() { # BDF restore reason
 		log "$1 $3; disarmed, skip resize"
 	else
 		log "$1 $3, and disarm failed ($(disarm_failed "$1"))"
+		hold_card "$1" "$DISARM_FAILED_WHY"
+		RESULT[$1]=unknown
 	fi
 }
 # Some kernels (seen on Ubuntu 6.8) do not rewrite the BARs when a resize fails: BAR1's register keeps the address
@@ -628,15 +630,17 @@ check_bars() { # BDF sysfs-dir
 	done
 	return $bad
 }
-# A card whose BARs disagree with the kernel must not get a driver: hold it until a reboot (config space is volatile).
-hold_card() { # BDF
-	local fn=$SYSPCI/$1 ovr
+# A card whose BARs disagree with the kernel, or that stays armed at its stock BAR1 because the disarm failed, must not
+# get a driver: hold it until a reboot (config space is volatile).
+DISARM_FAILED_WHY="armed at its stock BAR1 (disarm failed)"
+hold_card() { # BDF [why]
+	local fn=$SYSPCI/$1 ovr why=${2:-BAR registers disagree with the kernel}
 	ovr=$(rd "$fn/driver_override")
 	if [ ! -e "$fn/driver" ] && { [ -z "$ovr" ] || [ "$ovr" = "(null)" ]; } &&
 		echo "$HOLD_VALUE" 2>/dev/null >"$fn/driver_override"; then
-		log "$1 BAR registers disagree with the kernel: driver_override $HOLD_VALUE set, reboot required"
+		log "$1 $why: driver_override $HOLD_VALUE set, reboot required"
 	else
-		log "$1 BAR registers disagree with the kernel and its driver_override could not be held"
+		log "$1 $why and its driver_override could not be held"
 		log "$1 do not load a driver for it, reboot"
 	fi
 }
@@ -785,6 +789,8 @@ run_card() {
 		log "$bdf resize failed ($e, see dmesg); disarmed, left at stock $(mib "$len") MiB"
 	else
 		log "$bdf resize failed ($e) and disarm failed ($(disarm_failed "$bdf"))"
+		hold_card "$bdf" "$DISARM_FAILED_WHY"
+		RESULT[$bdf]=unknown
 	fi
 }
 
@@ -846,12 +852,12 @@ hold() {
 	done
 	[ ${#HELD[@]} = 0 ] || log "driver hold (driver_override $HOLD_VALUE) on ${HELD[*]##*/}"
 }
-release() { # [root port dirs]: functions below those keep the hold (their state is unknown)
+release() { # [root port or function dirs]: those functions, and the functions below them, keep the hold (their state is unknown)
 	local f r keep held_on=() released=()
 	[ ${#HELD[@]} -gt 0 ] || return 0
 	for f in "${HELD[@]}"; do
 		keep=0
-		for r; do [[ $f != "$r"/* ]] || keep=1; done
+		for r; do [[ $f != "$r" && $f != "$r"/* ]] || keep=1; done
 		if [ "$keep" = 1 ]; then held_on+=("$f"); continue; fi
 		printf '\n' 2>/dev/null >"$f/driver_override"
 		echo "${f##*/}" 2>/dev/null >/sys/bus/pci/drivers_probe
@@ -904,7 +910,8 @@ run_module() {
 }
 declare -A CARD_KH
 layout_phase() {
-	local i bdf root keep_hold="" kh dev len bad_roots=" "
+	local i bdf root keep_hold="" kh dev len bad_roots=" " f
+	local -a keep_fns=() # cards left armed at their stock BAR1 (disarm failed): they keep the hold
 	make_batches "${LAYOUT_BDFS[@]}"
 	# keep_hold: "rollback-failed" (decode left off below a root port) or "unknown" (modprobe failed without saying
 	# why and the module's result is not in the kernel log, e.g. modprobe was killed): no 0x610 write and no driver
@@ -984,13 +991,20 @@ layout_phase() {
 			fi
 		else
 			log "$bdf layout did not resize BAR1 and disarm failed ($(disarm_failed "$bdf"))"
+			RESULT[$bdf]=unknown f=$(readlink -f "$dev")
+			if [[ " ${HELD[*]} " == *" $f "* ]]; then
+				keep_fns+=("$f")
+				log "$bdf $DISARM_FAILED_WHY: its driver hold stays, reboot required"
+			else
+				hold_card "$bdf" "$DISARM_FAILED_WHY"
+			fi
 		fi
 	done
 	# Then the driver hold: kept below the root ports of a failed batch, released everywhere else.
-	if [ -n "${CARD_KH[*]}" ]; then
+	if [ -n "${CARD_KH[*]}" ] || [ ${#keep_fns[@]} -gt 0 ]; then
 		local -a bad
 		read -r -a bad <<<"$bad_roots"
-		release "${bad[@]}"
+		release "${bad[@]}" "${keep_fns[@]}"
 		log "driver hold kept on ${HELD[*]##*/}; to release the hold by hand after checking the cards (or reboot):"
 		log "  echo > /sys/bus/pci/devices/<fn>/driver_override; echo <fn> > /sys/bus/pci/drivers_probe (each held function)"
 	else

@@ -66,6 +66,7 @@ card. `grep -l geforce-bar1-hold /sys/bus/pci/devices/*/driver_override` lists t
 | `gbr_layout rollback failed: driver hold kept on ...; reboot required` | The module could not restore every register; memory decode stays off below that root port. | Reboot. Do not release the hold. |
 | `gbr_layout outcome unknown (modprobe exit ..., no result in the kernel log)`, then `driver hold kept on ...; reboot required` | The module failed and its result is not in the kernel log. | Reboot, or check the cards and release the hold by hand. |
 | `<BDF> BAR registers disagree with the kernel: driver_override geforce-bar1-hold set, reboot required` | A failed resize left a BAR register that does not match the kernel's address for it. | Reboot. |
+| `<BDF> armed at its stock BAR1 (disarm failed): driver_override geforce-bar1-hold set, reboot required`, or `... its driver hold stays, reboot required` | The card could not be resized, and writing its 0x610 value back failed: it stays armed at its stock BAR1, which no driver may get. | Reboot. |
 | `driver hold (driver_override geforce-bar1-hold) on ...` and no later `driver hold released on ...` | The service was killed mid-run. | Reboot. |
 
 With several batches (several size indexes, or more than 4 root ports), a failed batch stops the later ones, and
