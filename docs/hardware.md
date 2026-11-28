@@ -16,6 +16,8 @@ rows of this table.
 | RTX 3080 20GB (memory-modded), 1 card on a CPU root port of the same host | `10de:2206/10de:146d` | 94.02.27.00.14 | 20480 MiB | `0x610` | 9 | 32768 MiB | 615.71.09 | Linux 6.17 | direct | no | reported | [#3](https://github.com/noon-at-cgn/geforce-bar1-resize/issues/3) | 2026-11 |
 | RTX 3090 24GB (Gigabyte), behind a PLX `10b5:9797` switch of the same host, layout module | `10de:2204/1458:403b` | 94.02.26.08.1c | 24576 MiB | `0x610` | 9 | 32768 MiB | 615.71.09 | Linux 6.17 | switch | no | reported | [#3](https://github.com/noon-at-cgn/geforce-bar1-resize/issues/3) | 2026-11 |
 | GTX 1650 4GB (TU106, MSI), Gigabyte H310M S2H 2.0, the console card | `10de:1f0a/1462:8121` | 90.06.6f.00.13 | 4096 MiB | `0x610` | 6 | 4096 MiB | 620.70.06 | Linux 7.3 | direct | yes | verified | [#5](https://github.com/noon-at-cgn/geforce-bar1-resize/issues/5) | 2026-11 |
+| RTX 3080 12GB (Zotac), MSI B550 with Re-Size BAR Support off (the card boots at 256 MB), behind the chipset, the console card; a Tesla V100 beside it | `10de:220a/19da:b612` | 94.02.85.00.ba | 12288 MiB | resize | 8 | 16384 MiB | 580.178.04 (closed) | Linux 7.0 | switch (chipset) | yes | verified | none (the maintainers' test rig) | 2026-11 |
+| The same card with `route=0x610` | `10de:220a/19da:b612` | 94.02.85.00.ba | 12288 MiB | `0x610` | 8 | 16384 MiB | 580.178.04 (closed) | Linux 7.0 | switch (chipset) | yes | verified | none (the maintainers' test rig) | 2026-11 |
 
 Every other card is untested: the service enlarges it when the structural checks pass, and logs it as `(untested)`.
 A card with no route to its full VRAM size (no GA102-style `0x610` block, for example a Blackwell-like layout, and a
