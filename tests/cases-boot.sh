@@ -486,7 +486,10 @@ c50() {
 	check "known card: nvidia-smi not run" absent "$FAKE/smi.calls"
 	printf '00000000:05:00.0, 20480, 620.10\n' >"$FAKE/smi"
 	gbr record; check "driver change re-recorded" has "$ROOT/etc/geforce-bar1-resize/vram" "^$A .* 20480 620.10 "
-	check "unverified driver noted" has "$CDIR/out" "record: $A driver 620.10; RMForceStaticBar1=0 verified on 615.71.09 only$"
+	check "unverified driver noted" has "$CDIR/out" "record: $A driver 620.10; RMForceStaticBar1=0 verified on 615.71.09 and 620.73.04 only$"
+	printf '00000000:05:00.0, 20480, 620.73.04\n' >"$FAKE/smi"
+	gbr record; check "620.73.04 re-recorded" has "$ROOT/etc/geforce-bar1-resize/vram" "^$A .* 20480 620.73.04 "
+	check "620.73.04 not noted" hasnt "$CDIR/out" "verified on"
 	check "B kept" has "$ROOT/etc/geforce-bar1-resize/vram" "^$B "
 }
 run_case 50-record "record: nvidia-smi per card into the record; unchanged no-op; driver option follows" c50

@@ -62,7 +62,11 @@ NVPROC=${GBR_NV_PROC:-/proc/driver/nvidia}
 SYSPCI=/sys/bus/pci/devices
 MODULE=gbr_layout
 HOLD_VALUE=geforce-bar1-hold
-VERIFIED_DRIVER=615.71.09
+# Drivers on which RMForceStaticBar1=0 was run and checked (615.71.09: the cards in docs/hardware.md; 620.73.04:
+# geforce-dynbar1-p2p's integrity test with the option on every card). Another driver gets a note, nothing else.
+VERIFIED_DRIVERS="615.71.09 620.73.04"
+VERIFIED_SAY="615.71.09 and 620.73.04"
+verified_driver() { [[ " $VERIFIED_DRIVERS " == *" $1 "* ]]; }
 # Labels for the log and `check` only (docs/hardware.md); they never decide whether a card is touched.
 # ids route n driver status
 LABELS=(
@@ -1198,7 +1202,7 @@ cmd_check() {
 		[ "$rt" != none ] || { [ -n "$S_610" ] && [ $(((0x$S_610 >> 11) & 1)) = 1 ] && lr=0x610; }
 		l=$(label "$bdf" "$lr" "${R_N[$bdf]}")
 		echo "  label   $l$([ "$l" = untested ] && echo " (no compatibility report matches ${P_IDS[$bdf]} route $lr n=${R_N[$bdf]:-?}; docs/hardware.md)")"
-		[ -z "$dv" ] || [ "$dv" = "$VERIFIED_DRIVER" ] || echo "  note    driver $dv: RMForceStaticBar1=0 verified on $VERIFIED_DRIVER only"
+		[ -z "$dv" ] || verified_driver "$dv" || echo "  note    driver $dv: RMForceStaticBar1=0 verified on $VERIFIED_SAY only"
 		set_card "$bdf" 2>/dev/null
 		case $rt in
 			none) echo "  PLAN    none: ${R_WHY[$bdf]}" ;;
@@ -1299,7 +1303,7 @@ cmd_record() {
 		[[ $bdf =~ ^[0-9a-f]{4}:[0-9a-f]{2}:[0-9a-f]{2}\.[0-7]$ ]] && [[ $m =~ ^[0-9]+$ ]] && [ -e "$SYSPCI/$bdf" ] ||
 			{ log "record: cannot use '$bus, $m, $dv'"; continue; }
 		ids=$(ids_of "$bdf")
-		[ "$dv" = "$VERIFIED_DRIVER" ] || log "record: $bdf driver $dv; RMForceStaticBar1=0 verified on $VERIFIED_DRIVER only"
+		verified_driver "$dv" || log "record: $bdf driver $dv; RMForceStaticBar1=0 verified on $VERIFIED_SAY only"
 		if [ "${REC_IDS[$bdf]:-}" = "$ids" ] && [ "${REC_MIB[$bdf]:-}" = "$m" ] && [ "${REC_DRV[$bdf]:-}" = "$dv" ]; then continue; fi
 		if [ -n "${REC_IDS[$bdf]:-}" ] && [ "${REC_IDS[$bdf]}" != "$ids" ] && [ -z "${SWAP_OLD[$bdf]:-}" ]; then
 			SWAP_OLD[$bdf]=${REC_IDS[$bdf]} swapped=1
@@ -1727,7 +1731,7 @@ cmd_driver_option() {
 		done
 		content="# Written by geforce-bar1-resize driver-option. One NVreg_RegistryDwordsPerDevice line for every card: a second
 # line anywhere in modprobe.d would replace this one. RMForceStaticBar1=0 turns off the NVIDIA driver's static BAR1
-# mapping, so host-visible allocations can reach almost all of VRAM (verified on driver $VERIFIED_DRIVER). By default
+# mapping, so host-visible allocations can reach almost all of VRAM (verified on drivers $VERIFIED_SAY). By default
 # (DRIVER_OPTION=auto) only cards enlarged through 0x610 get it; resize-only cards keep static BAR1, which some P2P
 # setups need. Keys you add to a pci= group (e.g. RMDynBar1P2PEnable=0) are kept when the file is rewritten;
 # per-card keys= in /etc/geforce-bar1-resize.conf are added, and removed again when removed there (the line below
@@ -1795,7 +1799,7 @@ options nvidia NVreg_RegistryDwordsPerDevice=\"$line\""
 	fi
 	[ ${#enl[@]} = 0 ] || {
 		dv=$(driver_version)
-		[ -z "$dv" ] || [ "$dv" = "$VERIFIED_DRIVER" ] || say "driver $dv: RMForceStaticBar1=0 verified on $VERIFIED_DRIVER only"
+		[ -z "$dv" ] || verified_driver "$dv" || say "driver $dv: RMForceStaticBar1=0 verified on $VERIFIED_SAY only"
 	}
 	swaps_done
 	return 0
